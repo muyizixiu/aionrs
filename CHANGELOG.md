@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.6](https://github.com/iOfficeAI/aionrs/compare/v0.2.5...v0.2.6) (2026-07-17)
+
+
+### Bug Fixes
+
+* **providers:** add sanitized stream diagnostics ([141635f](https://github.com/iOfficeAI/aionrs/commit/141635fe6bf29cf514a1174a690850ca2a5665a9))
+* **providers:** add sanitized stream diagnostics ([405a55b](https://github.com/iOfficeAI/aionrs/commit/405a55b2cce6881f624c747ebf77862b479a8604))
+* **providers:** ignore canceled stream diagnostics ([7f27e9d](https://github.com/iOfficeAI/aionrs/commit/7f27e9d988b333ce3978b183e545a5b0b22fceea))
+
 ## [0.2.5](https://github.com/iOfficeAI/aionrs/compare/v0.2.4...v0.2.5) (2026-07-17)
 
 
