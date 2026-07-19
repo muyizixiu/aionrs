@@ -10,7 +10,7 @@ use aion_types::tool::{JsonSchema, ToolResult};
 use aion_tools::Tool;
 
 const DEFAULT_SUB_AGENT_MAX_TURNS: usize = 200;
-const DEFAULT_SUB_AGENT_MAX_TOKENS: u32 = 4096;
+const DEFAULT_SUB_AGENT_MAX_TOKENS: u32 = 16384;
 const MAX_SUB_AGENTS: usize = 5;
 
 pub struct SpawnTool {
@@ -33,7 +33,7 @@ impl Tool for SpawnTool {
         "Spawn one or more sub-agents to handle tasks in parallel. \
          Each sub-agent has its own conversation context and tool access.\n\n\
          - Maximum 5 sub-agents per call.\n\
-         - Each sub-agent runs up to 200 model turns with a 4096 token output limit.\n\
+         - Each sub-agent runs up to 200 model turns with a 16384 token output limit.\n\
          - Use for independent, parallelizable tasks (e.g., searching different modules, \
          running separate analyses).\n\
          - Do NOT use for tasks that need shared state or sequential coordination."
@@ -130,20 +130,35 @@ impl Tool for SpawnTool {
 
     fn describe(&self, input: &Value) -> String {
         let task = input
-            .get("task")
-            .and_then(|v| v.as_str())
+            .get("tasks")
+            .and_then(|value| value.as_array())
+            .and_then(|tasks| tasks.first())
+            .and_then(|task| task.get("name"))
+            .and_then(Value::as_str)
             .unwrap_or("sub-agent");
         format!("Spawn: {}", aion_tools::truncate_utf8(task, 80))
     }
 }
 
 fn parse_tasks(input: &Value) -> Result<Vec<SubAgentConfig>, String> {
-    let tasks_arr = input["tasks"]
-        .as_array()
+    let tasks_value = input
+        .get("tasks")
         .ok_or("Missing or invalid 'tasks' array")?;
+    let tasks_arr = match tasks_value {
+        Value::Array(tasks) => tasks.clone(),
+        Value::String(encoded) => {
+            let decoded: Value = serde_json::from_str(encoded)
+                .map_err(|_| "Invalid 'tasks' JSON string; expected a JSON array".to_owned())?;
+            decoded
+                .as_array()
+                .cloned()
+                .ok_or("Invalid 'tasks' JSON string; expected a JSON array".to_owned())?
+        }
+        _ => return Err("Missing or invalid 'tasks' array".to_owned()),
+    };
 
     let mut configs = Vec::new();
-    for task in tasks_arr {
+    for task in &tasks_arr {
         let name = task["name"]
             .as_str()
             .ok_or("Each task must have a 'name' string")?
@@ -163,4 +178,37 @@ fn parse_tasks(input: &Value) -> Result<Vec<SubAgentConfig>, String> {
     }
 
     Ok(configs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_tasks;
+    use serde_json::json;
+
+    #[test]
+    fn accepts_native_tasks_array() {
+        let tasks = parse_tasks(&json!({
+            "tasks": [{"name": "HTML", "prompt": "build html"}]
+        }))
+        .expect("native array should parse");
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].name, "HTML");
+        assert_eq!(tasks[0].max_tokens, 16384);
+    }
+
+    #[test]
+    fn accepts_json_encoded_tasks_array() {
+        let tasks = parse_tasks(&json!({
+            "tasks": "[{\"name\":\"HTML\",\"prompt\":\"build html\"}]"
+        }))
+        .expect("encoded array should parse");
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].prompt, "build html");
+    }
+
+    #[test]
+    fn rejects_json_encoded_non_array() {
+        let error = parse_tasks(&json!({"tasks": "{}"})).expect_err("object should be rejected");
+        assert_eq!(error, "Invalid 'tasks' JSON string; expected a JSON array");
+    }
 }
